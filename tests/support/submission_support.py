@@ -78,6 +78,15 @@ class SubmissionProject(Checkout):
         self.addCleanup(out.cleanup)
         self.out = Path(out.name).resolve() / "answer"
         self.original = (self.po / "map.po").read_bytes()
+        self.reviews = []
+        self.enterContext(patch.dict(cli.COMMANDS, {"check pr": self.review}))
+
+    def review(self, args):
+        """A passing `check pr`; the project holds no measurements."""
+        self.reviews.append((args.base, Path(args.out)))
+        Path(args.out).mkdir(parents=True, exist_ok=True)
+        (Path(args.out) / "report.md").write_text("Result: passed; errors: 0.\n", encoding="utf-8")
+        return 0
 
     def facts(self, entries):
         """The snapshot digests of a key-only catalog's English."""
@@ -244,6 +253,7 @@ class SubmissionBehavior(SubmissionProject):
         self.assertEqual(fetched, [url])
         self.assertEqual((self.po / "map.po").read_bytes(), self.original)
         self.assertEqual((self.printed("status"), self.printed("file")), (["checked"], ["translation/po/map.po"]))
+        self.assertEqual((self.reviews, self.printed("report")), ([], []))
 
     def test_submit_page_documents_are_accepted(self):
         entries = [{"id": "s0000100", "base": "Old text", "translation": "New text"}]
@@ -636,6 +646,7 @@ class SubmissionBehavior(SubmissionProject):
                          [("Patch", "Патч", []), ("Loading {game}…", "Загрузка {game}…", ["fuzzy"]),
                           ("Home", "Главная", [])])
         self.assertEqual((self.po / "map.po").read_bytes(), self.original)
+        self.assertEqual((self.reviews, self.printed("report")), ([], []))
         self.assertEqual((self.printed("status"), self.printed("project"), self.printed("file"), self.printed("changed")),
                          (["applied"], ["site/xx"], ["web/i18n/xx.po"], ["2 entries"]))
         self.assertEqual(self.answer("commit.txt"), "fix(site): apply editor submission (#5)\n\n"

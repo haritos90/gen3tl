@@ -4,14 +4,18 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 import unittest
 import urllib.error
+from pathlib import Path
 from unittest.mock import patch
 
 import submission_support
+import test_prcheck
 from submission_support import form
 from gen3tl.catalog.po import read
 from gen3tl.cli import main as cli
+from gen3tl.profile.profile import Profile
 from gen3tl.web import submissionissue
 
 class SubmissionIssueTest(submission_support.SubmissionProject, unittest.TestCase):
@@ -80,6 +84,52 @@ class SubmissionIssueTest(submission_support.SubmissionProject, unittest.TestCas
             self.assertEqual(self.submit(self.body(), "--commit"), 1)
         self.assertEqual((self.head(), self.git("status", "--porcelain")), (base, ""))
 
+    def test_a_passing_review_is_reported_with_and_without_a_commit(self):
+        self.checkout()
+        for options in ((), ("--commit",)):
+            with self.subTest(options=options):
+                self.git("checkout", "-q", "--", ".")
+                self.reviews.clear()
+                self.assertEqual(self.submit(self.body(), *options), 0)
+                self.assertEqual(self.reviews, [("HEAD", self.out / "check")])
+                self.assertEqual(self.printed("report"), [str(self.out / "check/report.md")])
+        self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD").split(), ["translation/po/map.po"])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_a_failed_review_refuses_the_submission_and_keeps_the_report(self):
+        self.checkout()
+        base = self.head()
+
+        def failing(args):
+            self.review(args)
+            folder = self.reviews[-1][1]
+            (folder / "report.md").write_text(
+                "| test/xx | s0000100 | map.po | 1 / 2 | 90 / 60 | error: line too wide<br>[before](a.png) |\n"
+                "\n## Project checks\n\n- check po: passed; QA: 0 errors\n", encoding="utf-8")
+            (folder / "a.png").write_bytes(b"preview")
+            print("errors       1 errors")
+            return 1
+
+        with patch.dict(cli.COMMANDS, {"check pr": failing}):
+            for options in ((), ("--commit",)):
+                with self.subTest(options=options):
+                    self.assertEqual(self.submit(self.body(), *options), 1)
+                    self.assertEqual((self.head(), self.git("status", "--porcelain")), (base, ""))
+                    self.assertEqual(self.printed("error"), ["check pr fails on the changed catalog"])
+                    comment = self.answer("comment.md")
+                    self.assertIn("cannot be applied: check pr fails on the changed catalog.\n\n```text\n"
+                                  "s0000100: line too wide (lines 1 / 2; width 90 / 60 px)\nerrors", comment)
+                    self.assertFalse((self.out / "commit.txt").exists())
+                    self.assertEqual((self.out / "check/a.png").read_bytes(), b"preview")
+                    self.assertIn("s0000100", self.answer("check/report.md"))
+
+    def test_a_missing_report_refuses_the_submission(self):
+        self.checkout()
+        with patch.dict(cli.COMMANDS, {"check pr": lambda args: 0}):
+            self.assertEqual(self.submit(self.body(), "--commit"), 1)
+        self.assertEqual(self.printed("error"), ["check pr writes no review report"])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_a_failed_commit_keeps_the_applied_changes(self):
         self.checkout()
         hook = self.root / ".git/hooks/commit-msg"
@@ -138,6 +188,48 @@ class SubmissionIssueTest(submission_support.SubmissionProject, unittest.TestCas
                                                  repository="account/game", read=issue), 1)
         self.assertEqual(self.printed("out"), [str(directory)])
         self.assertTrue((directory / "comment.md").is_file())
+
+class MeasuredSubmissionTest(submission_support.Checkout, unittest.TestCase):
+    """Submissions measured by the real `check pr`."""
+
+    def setUp(self):
+        project = test_prcheck.PrCheckTest()
+        self.addCleanup(project.doCleanups)
+        project.setUp()
+        self.root, self.profile, self.catalog = project.root, project.profile, project.po / "map.po"
+        out = tempfile.TemporaryDirectory()
+        self.addCleanup(out.cleanup)
+        self.out = Path(out.name).resolve()
+
+    def submit(self, translation):
+        entry = {"id": "s0000200", "base": "Другой текст", "translation": translation}
+        body = form(json.dumps({"language": "ru", "profile": "test", "entries": [entry]}, ensure_ascii=False))
+        issue = {"number": 5, "body": body, "user": {"login": "contributor"}}
+        with patch.object(submissionissue, "read_issue", return_value=issue), \
+                patch.object(Profile, "by_name", return_value=self.profile), \
+                patch.object(Profile, "load_rom", side_effect=AssertionError("ROM access forbidden")), \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            status = cli.main(["--project-root", str(self.root), "web", "submission", "--issue", "5",
+                               "--repository", "account/game", "--out", str(self.out)])
+        return status, log.getvalue()
+
+    def test_a_fitting_line_is_applied(self):
+        status, log = self.submit("Да")
+        self.assertEqual(status, 0, log)
+        self.assertIn(f"report       {self.out / 'check/report.md'}\n", log)
+        self.assertEqual(self.git("diff", "--name-only").split(), ["translation/po/map.po"])
+
+    def test_an_overflowing_line_is_refused_by_name(self):
+        before = self.catalog.read_bytes()
+        status, log = self.submit("Оченьдлиннаястрокабезпробелов")
+        self.assertEqual(status, 1, log)
+        self.assertEqual(self.catalog.read_bytes(), before)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        comment = (self.out / "comment.md").read_text(encoding="utf-8")
+        self.assertIn("check pr fails on the changed catalog", comment)
+        self.assertEqual(comment.count("s0000200: line too wide"), 1, comment)
+        self.assertNotIn(str(self.out), comment)
+        self.assertEqual(len(list((self.out / "check").glob("*.png"))), 2)
 
 class ReadIssueTest(unittest.TestCase):
     """The request to GitHub, its answer given by the test."""

@@ -27,9 +27,9 @@ TEXTS = ("comment.md", "commit.txt", "summary.md", "check/report.md")
 class Failed(Invalid):
     """Changes a check refuses, with the output of the check."""
 
-    def __init__(self, reason: str, log: str):
+    def __init__(self, reason: str, log: str, findings=()):
         super().__init__(reason)
-        self.log = "\n".join(log.rstrip("\n").split("\n")[-TAIL:])
+        self.log = "\n".join([*findings, *log.rstrip("\n").split("\n")[-TAIL:]])
 
 
 class Kept:
@@ -123,17 +123,27 @@ def _verify_site(result: Submission, registry, command, kept: Kept) -> None:
                      "\n".join(path.as_posix() for path in changed))
 
 
-def _verify_game(result: Submission, command, out: Path) -> None:
+def _reviewed(result: Submission) -> bool:
+    """Whether a maintainer reads the review report before the commit."""
+    return bool(result.engine_rules or result.note_changes)
+
+
+def _verify_game(result: Submission, registry, command, out: Path) -> None:
     """The catalog check of a game submission, its term index and its review report."""
     game = ("--profile", result.profile, "--lang", result.language)
     _passed(command, "check po fails on the changed catalog", *game, "check", "po")
     if result.index:
         _passed(command, "lang index fails on the changed catalog", *game, "lang", "index")
-    if result.engine_rules or result.note_changes:
-        _, log = command(*game, "check", "pr", "--base", "HEAD", "--out", out / "check")   # its findings are the report
-        report = out / "check/report.md"
-        if not report.is_file() or not report.stat().st_size:
-            raise Failed("check pr writes no review report", log)
+    status, log = command(*game, "check", "pr", "--base", "HEAD", "--out", out / "check")
+    if status and not _reviewed(result):
+        from ..catalog import keys
+        from ..check.prcheck import failures
+        from ..profile.profile import Profile
+        key = keys.load(Profile.by_name(result.profile).sha1, registry.root).key
+        raise Failed("check pr fails on the changed catalog", log, failures(out / "check", key))
+    report = out / "check/report.md"
+    if not report.is_file() or not report.stat().st_size:
+        raise Failed("check pr writes no review report", log)
 
 
 def _pack_only(doc: dict) -> bool:
@@ -194,7 +204,7 @@ def _apply(export: Path, body: str, author: str, registry, command, out: Path, c
         if site:
             _verify_site(result, registry, command, kept)
         else:
-            _verify_game(result, command, out)
+            _verify_game(result, registry, command, out)
     except BaseException:
         kept.restore()
         raise
@@ -279,8 +289,9 @@ def run(number: int, registry, command, *, repository: str | None = None, out: P
     line("message", message)
     if check:
         return 0
-    if result.engine_rules or result.note_changes:
+    if result.profile != sitecatalog.SITE and not (result.glyphs or result.keys):
         line("report", out / "check/report.md")
+    if _reviewed(result):
         line("commit", f"verify the report first, then commit with {message}")
     elif commit:
         try:

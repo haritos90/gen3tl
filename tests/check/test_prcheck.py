@@ -13,7 +13,7 @@ from gen3tl.web import editorsnapshot
 from gen3tl.catalog.po import KEY_ONLY, SOURCE_FIELD, PoEntry, read, write
 from gen3tl.catalog.source import digest
 from gen3tl.profile.profile import Profile
-from gen3tl.check.prcheck import StandInGlyphs, rule_changes, rules_report, stand_in
+from gen3tl.check.prcheck import StandInGlyphs, failures, rule_changes, rules_report, stand_in
 from gen3tl.check.render import read_png_image
 from gen3tl.lang import language
 from gen3tl.lang.langpack import LangPack
@@ -137,6 +137,28 @@ class PrCheckTest(unittest.TestCase):
         before = (out / "test-ru-001-s0000100-before.png").read_bytes()
         after = (out / "test-ru-001-s0000100-after.png").read_bytes()
         self.assertNotEqual(before, after)
+
+    def test_failures_name_each_failing_entry_once(self):
+        self.edit("Да", "Оченьдлиннаястрокабезпробелов")
+        _, out = self.check()
+        found = failures(out)
+        self.assertEqual(len(found), 1, found)
+        self.assertRegex(found[0], r"^s0000200: line too wide.* \(lines 1 / 2; width \d+ / 60 px\)$")
+
+    def test_failures_cover_quality_findings_and_blockers(self):
+        out = self.root / "result"
+        self.assertEqual(failures(out), [])
+        out.mkdir()
+        (out / "qa-test-ru.md").write_text("## Findings\n\n- error s1 (map.po): bad glyph\n"
+                                           "- warning s2 (map.po): wide\n", encoding="utf-8")
+        (out / "report.md").write_text(
+            "| Project | Entry | File | Lines / limit | Width / limit (px) | Status |\n"
+            "| test/ru | s3 | map.po | 1 / 2 | 5 / 60 | ok<br>[before](a.png) |\n"
+            "\n## Project checks\n\n- check po: passed; QA: 1 errors ([report](qa-test-ru.md))\n"
+            "- test/ru: error: snapshot differs\n\nBlockers:\n\n- Unverified limit\n\n"
+            "Blockers:\n\n- No automatic blockers; approval required.\n", encoding="utf-8")
+        self.assertEqual(failures(out, {"s1": "map:1/0"}.get),
+                         ["map:1/0: bad glyph", "test/ru: error: snapshot differs", "Unverified limit"])
 
     def test_no_translation_changes(self):
         status, out = self.check()

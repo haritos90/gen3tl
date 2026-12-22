@@ -578,6 +578,32 @@ def report(base: str, rows: list[dict], projects: list[str], errors: int, rules:
     return "\n".join(lines)
 
 
+def failures(out: Path, key=str) -> list[str]:
+    """The errors the report in `out` and its linked quality reports state; `key` names an inventory id."""
+    path = out / "report.md"
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8")
+    found, named = [], set()
+    for row in re.findall(r"^\| (.+) \|$", text, re.M):
+        cells = row.split(" | ")
+        if len(cells) == 6 and cells[5].startswith("error: "):
+            _, sid, _, lines, width, status = (html.unescape(cell.split("<br>")[0]).replace("\\|", "|")
+                                               for cell in cells)
+            named.add(sid)
+            found.append(f"{sid}: {status.removeprefix('error: ')} (lines {lines}; width {width} px)")
+    for name in re.findall(r"\[report\]\((qa-[^)]+\.md)\)", text):
+        findings = (out / name).read_text(encoding="utf-8").split("## Findings", 1)[1]
+        errors = re.findall(r"^- error (\S+) \([^)]*\)(?: \[never shown\])?: (.+)$", findings, re.M)
+        found += [f"{key(sid)}: {message}" for sid, message in errors if key(sid) not in named]
+    for entry in re.findall(r"^(?:- )?(.*(?:Input blocker|Engine rule blocker|: error: |note error: ).*)$",
+                            text.split("## Project checks", 1)[1], re.M):
+        found.append(html.unescape(entry))
+    for block in re.findall(r"^Blockers:\n\n((?:- .*\n)+)", text, re.M):
+        found += [html.unescape(entry) for entry in re.findall(r"^- (?!No automatic blockers)(.+)$", block, re.M)]
+    return found
+
+
 def _note_review(project, raw, base: str, files: set[Path], reviewed: set):
     """Count, bounded review and complete review of the changed note files; shared files once."""
     from ..web import notechanges
