@@ -5,6 +5,8 @@ import csv
 import hashlib
 import io
 import json
+import os
+import subprocess
 import tempfile
 from unittest.mock import patch
 
@@ -12,9 +14,10 @@ from test_roots import TEST_ROOT
 from project_fixture import literal, write_policy
 from gen3tl.web import snapshotstore as snapshot_store
 from gen3tl.cli import main as cli
-from gen3tl.web import submission
+from gen3tl.web import submission, submissionissue
 from gen3tl.catalog.po import PoEntry, read, write
 from gen3tl.catalog.source import digest
+from gen3tl.check import commitmsg
 from gen3tl.profile.profile import Profile
 
 SITE_EXPORT = TEST_ROOT / "fixtures/site-export.json"
@@ -29,7 +32,24 @@ def asset(n: int) -> str:
     """The link of an image attached to an issue."""
     return f"https://github.com/user-attachments/assets/{n:08x}-0000-4000-8000-000000000000"
 
-class SubmissionBehavior:
+class Checkout:
+    """The test's root as a git checkout with a github.com origin."""
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout
+
+    def checkout(self, origin="https://github.com/account/game.git"):
+        self.enterContext(patch.dict(os.environ, {
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            **{f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER")
+               for key, value in (("NAME", "maintainer"), ("EMAIL", "maintainer@example.invalid"))}}))
+        self.git("init", "-q")
+        self.git("add", ".")
+        self.git("commit", "-qm", "base")
+        self.git("remote", "add", "origin", origin)
+
+class SubmissionProject(Checkout):
+    """A game project and the command on an issue of its repository."""
     HEADER = {}   # the form of the catalogs
     IMPORT_REFUSAL = "T1: editor base differs from the current project picture; stale picture"
 
@@ -54,7 +74,9 @@ class SubmissionBehavior:
         (self.root / "projects.toml").write_text(
             '[defaults]\nprofile="test"\nlanguage="xx"\n[[project]]\nprofile="test"\nlanguage="xx"\n'
             'root="."\npolicy="policy.toml"\n', encoding="utf-8")
-        self.out = self.root / "answer"
+        out = tempfile.TemporaryDirectory()
+        self.addCleanup(out.cleanup)
+        self.out = Path(out.name).resolve() / "answer"
         self.original = (self.po / "map.po").read_bytes()
 
     def facts(self, entries):
@@ -68,22 +90,60 @@ class SubmissionBehavior:
     def export(self, entries, **extra):
         return json.dumps({"language": "xx", "profile": "test", "entries": entries, **extra}, ensure_ascii=False)
 
-    def submit(self, body, *options, fetch=None):
-        event = self.root / "event.json"
-        event.write_text(json.dumps({"action": "opened", "issue": {"number": 5, "body": body,
-                                                                   "user": {"login": "contributor"}}}), encoding="utf-8")
-        hooks = [patch.object(Profile, "by_name", return_value=self.profile),
+    def submit(self, body, *options, fetch=None, **fields):
+        issue = {"number": 5, "body": body, "user": {"login": "contributor"}, **fields}
+        hooks = [patch.object(submissionissue, "read_issue", return_value=issue),
+                 patch.object(Profile, "by_name", return_value=self.profile),
                  patch.object(Profile, "load_rom", side_effect=AssertionError("ROM access forbidden"))]
         if fetch:
             hooks.append(patch.object(submission, "download", side_effect=fetch))
-        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
-            for hook in hooks:
-                stack.enter_context(hook)
-            return cli.main(["--project-root", str(self.root), "web", "submission", "--event", str(event),
+        with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()) as self.log:
+            self.reader = [stack.enter_context(hook) for hook in hooks][0]
+            return cli.main(["--project-root", str(self.root), "web", "submission", "--issue", "5",
+                             *([] if (self.root / ".git").exists() else ["--repository", "account/game"]),
                              "--out", str(self.out), *options])
 
     def answer(self, name):
         return (self.out / name).read_text(encoding="utf-8")
+
+    def printed(self, label):
+        """The values the last submission printed under `label`."""
+        lead = f"{label:<12} "
+        return [text.removeprefix(lead) for text in self.log.getvalue().splitlines() if text.startswith(lead)]
+
+    # a glossary term and the lines using it
+    GLOSSARY = ("id\tcategory\tsource_text\ttranslation\tlabel\tgender\tdeclension\tforms\tsources\tvariants\t"
+                "confidence\taddress\tnotes\tstatus\n"
+                "term:gym\tterm\tGym\tGim\t\t\tfixed\t\t\t\t\t\t\tapproved\n"
+                "item:ether\titem\tEther\tEfir\t\t\tfixed\t\t\t\t\t\t\tapproved\n")
+    GYM = {"id": "term:gym", "source_text": "Gym", "base": {"translation": "Gim"}, "changes": {"translation": "Stadium"}}
+
+    def glossary(self):
+        """The glossary, a catalog file using term:gym, and a key-only catalog."""
+        path = self.root / "translation/glossary.tsv"
+        path.write_text(self.GLOSSARY, encoding="utf-8")
+        entries = [PoEntry("s0000400", "The Gym is open.", "Gim otkryt."), PoEntry("s0000500", "Come in!", "V Gim!"),
+                   PoEntry("s0000600", "Gym leaders wait.", "")]
+        write(self.po / "gym.po", entries, self.header)
+        self.term_index(path, self.po / "gym.po", entries)
+        return path, path.read_bytes(), (self.po / "gym.po").read_bytes()
+
+    def term_index(self, glossary, po, entries):
+        """Beside a key-only catalog file, the facts its English gave: digests and term index."""
+        if not self.HEADER:
+            return
+        from gen3tl.lang import language, termbase
+        self.facts(entries)
+        with language.use("xx"):
+            rows = termbase.build_index(termbase.load(glossary), {e.msgctxt: (po, e) for e in entries})
+        termbase.save_index(self.root / "translation/term-index.tsv", rows)
+
+    def index_rows(self):
+        with (self.root / "translation/term-index.tsv").open() as stream:
+            return [(r["term"], r["string"], r["text"]) for r in csv.DictReader(stream, delimiter="\t")]
+
+class SubmissionBehavior(SubmissionProject):
+    """What a submission changes and answers."""
 
     def test_state_only_changes_are_applied(self):
         for before, after in (("original", "empty"), ("empty", "original")):
@@ -132,21 +192,22 @@ class SubmissionBehavior:
         self.assertEqual((by_id["s0000300"].msgstr, by_id["s0000300"].flags), ("Filled", []))
         self.assertEqual((by_id["s0000400"].msgstr, by_id["s0000400"].flags), ("First text", ["fuzzy"]))
         self.assertEqual((by_id["s0000500"].msgstr, by_id["s0000500"].flags), ("Next draft", ["fuzzy"]))
-        self.assertEqual(self.answer("status"), "valid\n")
-        self.assertEqual(self.answer("issue"), "5\n")
-        self.assertEqual((self.answer("profile"), self.answer("language")), ("test\n", "xx\n"))
-        self.assertEqual(self.answer("files"), "translation/po/map.po\n")
-        self.assertEqual(self.answer("summary"), "4 changed entries of test/xx\n")
-        self.assertEqual(self.answer("title"), "Editor submission #5: test/xx\n")
-        self.assertTrue(self.answer("commit.txt").startswith("fix(translation): apply editor submission (#5)\n"))
-        self.assertNotIn("-by:", self.answer("commit.txt"))
-        pr = self.answer("pr.md")
-        self.assertIn("in #5.", pr)
-        self.assertIn("Resolves #5", pr)
-        self.assertIn("- Changed entries: 4; new translations are translated, approved texts stay approved\n", pr)
-        self.assertNotIn("fuzzy", pr)
-        self.assertIn("- Unchanged entries in the export: 1", pr)
-        self.assertIn("- Source notes that differ from the catalog: 1, kept as in the catalog", pr)
+        for label, value in (("repository", "account/game"), ("issue", "#5"), ("out", str(self.out)),
+                             ("status", "applied"), ("project", "test/xx"), ("file", "translation/po/map.po"),
+                             ("changed", "4 entries"), ("message", str(self.out / "commit.txt")),
+                             ("summary", str(self.out / "summary.md"))):
+            self.assertEqual(self.printed(label), [value])
+        self.assertEqual(self.answer("commit.txt"), "fix(translation): apply editor submission (#5)\n\n"
+                                                    "- Project: test/xx\n- Entries: 4\n- Closes #5\n")
+        self.assertEqual(commitmsg.problems(self.answer("commit.txt")), [])
+        summary = self.answer("summary.md")
+        self.assertIn("in #5.", summary)
+        for word in ("Resolves", "pull request", "merge", "branch"):
+            self.assertNotIn(word, summary)
+        self.assertIn("- Changed entries: 4; new translations are translated, approved texts stay approved\n", summary)
+        self.assertNotIn("fuzzy", summary)
+        self.assertIn("- Unchanged entries in the export: 1", summary)
+        self.assertIn("- Source notes that differ from the catalog: 1, kept as in the catalog", summary)
         self.assertEqual(json.loads((self.out / "export.json").read_text())["entries"][0]["id"], "s0000100")
 
     def test_entry_note_snapshots_never_change_canonical_notes_or_create_text_edits(self):
@@ -182,30 +243,29 @@ class SubmissionBehavior:
         self.assertEqual(status, 0)
         self.assertEqual(fetched, [url])
         self.assertEqual((self.po / "map.po").read_bytes(), self.original)
-        self.assertEqual(self.answer("files"), "translation/po/map.po\n")
+        self.assertEqual((self.printed("status"), self.printed("file")), (["checked"], ["translation/po/map.po"]))
 
     def test_submit_page_documents_are_accepted(self):
         entries = [{"id": "s0000100", "base": "Old text", "translation": "New text"}]
         for extra in ({"notes": "The box clipped."}, {"notes": "The box clipped.", "pictures": [], "terms": []}):
             with self.subTest(keys=sorted(extra)):
                 self.assertEqual(self.submit(form(self.export(entries, **extra)), "--check"), 0)
-                self.assertEqual(self.answer("status"), "valid\n")
+                self.assertEqual(self.printed("status"), ["checked"])
                 self.assertEqual((self.po / "map.po").read_bytes(), self.original)
 
-    def test_notes_follow_the_resolves_line(self):
+    def test_notes_end_the_summary(self):
         entries = [{"id": "s0000100", "base": "Old text", "translation": "New text"}]
         notes = "The box clipped.\r\nResolves #9, ```see``` @someone"
         self.assertEqual(self.submit(form(self.export(entries, notes=f"  {notes}\n")), "--check"), 0)
+        checks = "`check pr` reports the fit of every changed line.\n"
         section = ("Notes for the reviewers:\n\n````text\n"
                    "The box clipped.\nResolves #9, ```see``` @someone\n````\n")
-        self.assertTrue(self.answer("pr.md").endswith(f"\n\nResolves #5\n\n{section}"))
-        self.assertEqual(self.answer("notes.md"), section)
+        self.assertTrue(self.answer("summary.md").endswith(f"\n\n{checks}\n{section}"))
         for extra in ({}, {"notes": " \r\n "}, {"notes": None}):
             with self.subTest(notes=extra):
                 self.assertEqual(self.submit(form(self.export(entries, **extra)), "--check"), 0)
-                self.assertTrue(self.answer("pr.md").endswith("\n\nResolves #5\n"))
-                self.assertNotIn("Notes for the reviewers", self.answer("pr.md"))
-                self.assertEqual(self.answer("notes.md"), "")
+                self.assertTrue(self.answer("summary.md").endswith(f"\n\n{checks}"))
+                self.assertNotIn("Notes for the reviewers", self.answer("summary.md"))
 
     def test_invalid_submissions_are_answered_with_the_reason(self):
         cases = (
@@ -218,10 +278,10 @@ class SubmissionBehavior:
              "G01: areas must be a list of [x, y, w, h] integers"),
             (form(self.export([{"id": "s0000100", "translation": "x"}], keyboard={"rows": {}, "base": {"rows": {}}})),
              "holds keyboard; glyph and keyboard edits belong to the toolkit repository (haritos90/gen3tl), "
-             "whose submission workflow imports the JSON file"),
+             "whose submissions take the JSON file"),
             (form(self.export([{"id": "s0000100", "translation": "x"}], glyphs=[{"style": "main", "char": "Б"}])),
              "holds glyphs; glyph and keyboard edits belong to the toolkit repository (haritos90/gen3tl), "
-             "whose submission workflow imports the JSON file"),
+             "whose submissions take the JSON file"),
             (form(self.export([{"id": "s9999999", "translation": "x"}])), "s9999999: not in the selected catalog"),
             (form(self.export([{"id": "s0000100", "base": "Stale", "translation": "x"}])),
              "s0000100: editor base differs from the current catalog"),
@@ -233,39 +293,15 @@ class SubmissionBehavior:
         for body, reason in cases:
             with self.subTest(reason=reason):
                 self.assertEqual(self.submit(body), 1)
-                self.assertEqual(self.answer("status"), "invalid\n")
+                self.assertEqual(self.printed("status"), ["invalid"])
                 comment = self.answer("comment.md")
                 self.assertTrue(comment.startswith(submission.MARKER))
                 self.assertIn(reason, comment)
-                self.assertIn("CONTRIBUTING.md", comment)
+                self.assertTrue(comment.endswith(
+                    "CONTRIBUTING.md of this repository.\n"
+                    "Edit the issue to correct it, or submit the changes again from the editor.\n"))
+                self.assertEqual(self.printed("comment"), [str(self.out / "comment.md")])
                 self.assertEqual((self.po / "map.po").read_bytes(), self.original)
-
-    # a glossary term and the lines using it
-    GLOSSARY = ("id\tcategory\tsource_text\ttranslation\tlabel\tgender\tdeclension\tforms\tsources\tvariants\t"
-                "confidence\taddress\tnotes\tstatus\n"
-                "term:gym\tterm\tGym\tGim\t\t\tfixed\t\t\t\t\t\t\tapproved\n"
-                "item:ether\titem\tEther\tEfir\t\t\tfixed\t\t\t\t\t\t\tapproved\n")
-    GYM = {"id": "term:gym", "source_text": "Gym", "base": {"translation": "Gim"}, "changes": {"translation": "Stadium"}}
-
-    def glossary(self):
-        """The glossary, a catalog file using term:gym, and a key-only catalog."""
-        path = self.root / "translation/glossary.tsv"
-        path.write_text(self.GLOSSARY, encoding="utf-8")
-        entries = [PoEntry("s0000400", "The Gym is open.", "Gim otkryt."), PoEntry("s0000500", "Come in!", "V Gim!"),
-                   PoEntry("s0000600", "Gym leaders wait.", "")]
-        write(self.po / "gym.po", entries, self.header)
-        self.term_index(path, self.po / "gym.po", entries)
-        return path, path.read_bytes(), (self.po / "gym.po").read_bytes()
-
-    def term_index(self, glossary, po, entries):
-        """Beside a key-only catalog file, the facts its English gave: digests and term index."""
-        if not self.HEADER:
-            return
-        from gen3tl.lang import language, termbase
-        self.facts(entries)
-        with language.use("xx"):
-            rows = termbase.build_index(termbase.load(glossary), {e.msgctxt: (po, e) for e in entries})
-        termbase.save_index(self.root / "translation/term-index.tsv", rows)
 
     def test_term_edits_rename_their_uses_and_are_listed(self):
         glossary, _, _ = self.glossary()
@@ -286,21 +322,21 @@ class SubmissionBehavior:
         self.assertEqual(by_id["s0000500"].translator, [])
         _, entries = read(self.po / "map.po")
         self.assertEqual(entries[0].msgstr, "New text")
-        self.assertEqual(self.answer("files"),
-                         "translation/po/gym.po\ntranslation/po/map.po\ntranslation/glossary.tsv\n"
-                         "translation/term-index.tsv\n")
+        self.assertEqual(self.printed("file"),
+                         ["translation/po/gym.po", "translation/po/map.po", "translation/glossary.tsv",
+                          "translation/term-index.tsv"])
         self.assertEqual(self.index_rows(), [("term:gym", "s0000400", "Stadium"),
                                              ("term:gym", "s0000500", "Stadium")])
-        self.assertEqual(self.answer("summary"), "1 changed entry and 2 term edits of test/xx\n")
+        self.assertEqual((self.printed("changed"), self.printed("terms")), (["1 entries"], ["2 terms"]))
         self.assertTrue(self.answer("commit.txt").endswith(
-            "\n- Project: test/xx\n- Entries: 1\n- Terms: 2\n"))
-        pr = self.answer("pr.md")
+            "\n- Project: test/xx\n- Entries: 1\n- Terms: 2\n- Closes #5\n"))
+        summary = self.answer("summary.md")
         for part in ("- Changed entries: 1; new translations are translated, approved texts stay approved\n",
                      "- Term edits: 2, applied to `translation/glossary.tsv`",
                      "- Lines the term edits rename: 2\n",
                      "Term edits:\n\n- `term:gym` (Gym): translation `Gim` → `Stadium`; renamed lines: 2\n"
                      "- `item:ether` (Ether): notes; renamed lines: 0\n"):
-            self.assertIn(part, pr)
+            self.assertIn(part, summary)
 
     def test_term_renames_keep_the_state_of_their_lines(self):
         glossary, _, _ = self.glossary()
@@ -312,7 +348,7 @@ class SubmissionBehavior:
         self.assertEqual(self.submit(form(self.export([], terms=[{**self.GYM, "include": ["s0000500"]}]))), 0)
         self.assertEqual([(e.msgstr, e.flags) for e in read(self.po / "gym.po")[1]],
                          [("Stadium otkryt.", []), ("V Stadium!", ["fuzzy"]), ("", [])])
-        self.assertIn("- Lines the term edits rename: 2\n", self.answer("pr.md"))
+        self.assertIn("- Lines the term edits rename: 2\n", self.answer("summary.md"))
 
     def test_term_edits_alone_and_checked(self):
         glossary, before, lines = self.glossary()
@@ -320,17 +356,13 @@ class SubmissionBehavior:
         indexed = index.read_bytes() if index.exists() else None
         self.assertEqual(self.submit(form(self.export([], terms=[self.GYM])), "--check"), 0)
         self.assertEqual((glossary.read_bytes(), (self.po / "gym.po").read_bytes()), (before, lines))
-        self.assertEqual(self.answer("files"), "translation/po/gym.po\ntranslation/glossary.tsv\n"
-                         "translation/term-index.tsv\n")
+        self.assertEqual(self.printed("file"), ["translation/po/gym.po", "translation/glossary.tsv",
+                                                "translation/term-index.tsv"])
         self.assertEqual(index.read_bytes() if index.exists() else None, indexed)
-        self.assertEqual(self.answer("summary"), "1 term edit of test/xx\n")
-        pr = self.answer("pr.md")
-        self.assertNotIn("Changed entries", pr)
-        self.assertIn("- `term:gym` (Gym): translation `Gim` → `Stadium`; renamed lines: 1\n", pr)
-
-    def index_rows(self):
-        with (self.root / "translation/term-index.tsv").open() as stream:
-            return [(r["term"], r["string"], r["text"]) for r in csv.DictReader(stream, delimiter="\t")]
+        self.assertEqual(self.printed("terms"), ["1 terms"])
+        summary = self.answer("summary.md")
+        self.assertNotIn("Changed entries", summary)
+        self.assertIn("- `term:gym` (Gym): translation `Gim` → `Stadium`; renamed lines: 1\n", summary)
 
     def test_text_submission_refreshes_the_index_without_term_edits(self):
         self.glossary()
@@ -341,14 +373,13 @@ class SubmissionBehavior:
         self.assertEqual(index.read_text(), "stale\n")
         self.assertEqual(self.submit(body), 0)
         self.assertEqual(self.index_rows(), [("term:gym", "s0000500", "Gim")])
-        self.assertEqual(self.answer("index"), "translation/term-index.tsv\n")
-        self.assertIn("translation/term-index.tsv\n", self.answer("files"))
+        self.assertIn("translation/term-index.tsv", self.printed("file"))
 
-    def test_the_pr_body_states_no_unknown_rows(self):
+    def test_the_summary_states_no_unknown_rows(self):
         self.glossary()
         body = form(self.export([{"id": "s0000400", "base": "Gim otkryt.", "translation": "Closed."}]))
         self.assertEqual(self.submit(body), 0)
-        self.assertIn("Unknown term index rows: none.", self.answer("pr.md"))
+        self.assertIn("Unknown term index rows: none.", self.answer("summary.md"))
 
     def test_glossary_only_submission_refreshes_the_index(self):
         self.glossary()
@@ -401,7 +432,7 @@ class SubmissionBehavior:
             with self.subTest(reason=reason):
                 terms = record if isinstance(record, list) else [record]
                 self.assertEqual(self.submit(form(self.export([], terms=terms))), 1)
-                self.assertEqual(self.answer("status"), "invalid\n")
+                self.assertEqual(self.printed("status"), ["invalid"])
                 self.assertIn(f"not applied: {reason}.", self.answer("comment.md"))
                 self.assertEqual((glossary.read_bytes(), (self.po / "gym.po").read_bytes()), (before, lines))
         glossary.unlink()
@@ -452,15 +483,14 @@ class SubmissionBehavior:
         self.assertEqual(edits, [{"id": "T1", "png": "translation/graphics/areas/T1.png", "form": "areas",
                                   "areas": [[8, 8, 16, 8]]}])
         self.assertTrue((self.root / "policy.toml").read_bytes().startswith(policy))
-        self.assertEqual(self.answer("files"), "policy.toml\ntranslation/graphics/areas/T1.png\n")
-        self.assertEqual(self.answer("index"), "\n")
-        self.assertEqual(self.answer("summary"), "1 picture of test/xx\n")
+        self.assertEqual(self.printed("file"), ["policy.toml", "translation/graphics/areas/T1.png"])
+        self.assertEqual(self.printed("pictures"), ["1 pictures"])
         self.assertTrue(self.answer("commit.txt").endswith(
-            "- Entries: 0\n- Pictures: 1\n"))
-        pr = self.answer("pr.md")
+            "- Entries: 0\n- Pictures: 1\n- Closes #5\n"))
+        summary = self.answer("summary.md")
         for part in ("- Pictures: 1, `[[graphics.edit]]` entries of `policy.toml` with their area forms",
                      "Pictures:\n\n- `T1` (LABEL): new edit, 1 area\n", "`build gfx-check` and the build"):
-            self.assertIn(part, pr)
+            self.assertIn(part, summary)
         # Validate the reconstructed sheet against the ROM.
         laid, findings = apply_area_form(sheet, png_image(written.read_bytes()), [(8, 8, 16, 8)])
         self.assertEqual(findings, [])
@@ -480,7 +510,7 @@ class SubmissionBehavior:
         changed, again = self.picture(sheet, areas=([8, 8, 16, 8], [0, 0, 4, 4]))
         inline = {**again, "base": record["base"], "png": base64.b64encode(changed).decode(), "sha256": None}
         self.assertEqual(self.submit(form(self.export([], pictures=[inline]))), 0)
-        self.assertIn("- `T1` (LABEL): replaces the project's edit, 2 areas\n", self.answer("pr.md"))
+        self.assertIn("- `T1` (LABEL): replaces the project's edit, 2 areas\n", self.answer("summary.md"))
         self.assertEqual(written.read_bytes(), changed)
 
     def test_stale_pictures_refuse_every_change(self):
@@ -599,29 +629,25 @@ class SubmissionBehavior:
         noted = json.dumps({**json.loads(export), "notes": "Короче."}, ensure_ascii=False)
         self.assertEqual(self.submit(form(noted), "--check"), 0)
         self.assertEqual(site.read_bytes(), before)
-        self.assertTrue(self.answer("pr.md").endswith("Resolves #5\n\nNotes for the reviewers:\n\n```text\nКороче.\n```\n"))
+        self.assertTrue(self.answer("summary.md").endswith("renders the catalog.\n\nNotes for the reviewers:\n\n```text\nКороче.\n```\n"))
         self.assertEqual(self.submit(form(export)), 0)
         _, entries = read(site)
         self.assertEqual([(e.msgid, e.msgstr, e.flags) for e in entries],
                          [("Patch", "Патч", []), ("Loading {game}…", "Загрузка {game}…", ["fuzzy"]),
                           ("Home", "Главная", [])])
         self.assertEqual((self.po / "map.po").read_bytes(), self.original)
-        self.assertEqual((self.answer("status"), self.answer("profile"), self.answer("language")),
-                         ("valid\n", "site\n", "xx\n"))
-        self.assertEqual(self.answer("files"), "web/i18n/xx.po\n")
-        self.assertEqual(self.answer("summary"), "2 changed entries of the site catalog web/i18n/xx.po\n")
-        self.assertEqual(self.answer("title"), "Editor submission #5: web/i18n/xx.po\n")
+        self.assertEqual((self.printed("status"), self.printed("project"), self.printed("file"), self.printed("changed")),
+                         (["applied"], ["site/xx"], ["web/i18n/xx.po"], ["2 entries"]))
         self.assertEqual(self.answer("commit.txt"), "fix(site): apply editor submission (#5)\n\n"
-                                                    "- Site catalog: web/i18n/xx.po\n- Entries: 2\n")
-        self.assertEqual(self.answer("notes.md"), "")
-        pr = self.answer("pr.md")
+                                                    "- Site catalog: web/i18n/xx.po\n- Entries: 2\n- Closes #5\n")
+        summary = self.answer("summary.md")
         for part in ("Site interface texts submitted with the editor in #5.", "- Site catalog: `web/i18n/xx.po`",
                      "- Changed entries: 2; new translations are translated, approved texts stay approved\n",
                      "- Unchanged entries in the export: 1",
                      "- Source notes that differ from the catalog: 1, kept as in the catalog",
-                     "the site catalog check renders the catalog", "Resolves #5"):
-            self.assertIn(part, pr)
-        self.assertNotIn("test/xx", pr)
+                     "the site catalog check renders the catalog"):
+            self.assertIn(part, summary)
+        self.assertNotIn("test/xx", summary)
 
     def test_site_submissions_are_refused_with_the_reason(self):
         fixture = json.loads(SITE_EXPORT.read_text(encoding="utf-8"))
@@ -641,12 +667,32 @@ class SubmissionBehavior:
                 site = self.site_catalog(directory)
                 before = site.read_bytes()
                 self.assertEqual(self.submit(form(json.dumps(doc, ensure_ascii=False))), 1)
-                self.assertEqual(self.answer("status"), "invalid\n")
+                self.assertEqual(self.printed("status"), ["invalid"])
                 self.assertIn(reason, self.answer("comment.md"))
                 self.assertEqual(site.read_bytes(), before)
 
-    def test_event_without_issue_is_an_error(self):
-        event = self.root / "event.json"
-        event.write_text(json.dumps({"action": "opened"}), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "names no issue"):
-            submission.run(event, self.out, None)
+    def test_a_failed_catalog_check_restores_every_file(self):
+        sheet = self.graphics()
+        with (self.root / "policy.toml").open("a", encoding="utf-8") as policy:
+            policy.write("# an uncommitted remark\n")
+        png, record = self.picture(sheet)
+        self.glossary()
+        entries = [{"id": "s0000100", "base": "Old text", "translation": "New text"}]
+        body = form(self.export(entries, pictures=[{**record, "png": base64.b64encode(png).decode()}], terms=[self.GYM]))
+        kept = [self.root / "policy.toml", *(path for path in (self.root / "translation").rglob("*") if path.is_file())]
+        before = {path: path.read_bytes() for path in kept}
+        report = lambda args: print("\n".join(["first", *["line"] * 39, "```last"])) or 1   # noqa: E731
+        with patch.dict(cli.COMMANDS, {"check po": report}):
+            self.assertEqual(self.submit(body), 1)
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        self.assertFalse((self.root / "translation/graphics/areas/T1.png").exists())
+        self.assertEqual((self.printed("status"), self.printed("error")),
+                         (["invalid"], ["check po fails on the changed catalog"]))
+        self.assertIn("```last", self.printed("output"))
+        self.assertNotIn("first", self.printed("output"))
+        comment = self.answer("comment.md")
+        self.assertIn("This submission cannot be applied: check po fails on the changed catalog.\n\n````text\n", comment)
+        self.assertIn("\n```last\n", comment)
+        self.assertFalse((self.out / "commit.txt").exists())
+        self.assertEqual(self.submit(body), 0)
+        self.assertFalse((self.out / "comment.md").exists())

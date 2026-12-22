@@ -12,10 +12,8 @@ import tomllib
 import urllib.request
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 
-from ..core.terminal import line
 from .exportenvelope import validate
 from .sitecatalog import SITE
 
@@ -63,6 +61,8 @@ class Submission:
     note_subjects: dict = field(default_factory=dict)
     submitter: str = ""   # the issue author, for new notes
     submitted: str = ""
+    glyphs: int = 0   # redrawn glyphs of a language pack
+    keys: int = 0   # changed keyboard rows and page order
 
 
 def sections(body: str) -> dict[str, str]:
@@ -179,7 +179,7 @@ def fenced(text: str) -> str:
 
 
 def notes_section(result: Submission) -> str:
-    """The notes for the pull request and the issue comment, "" without."""
+    """The contributor's notes for the summary, "" without."""
     return f"Notes for the reviewers:\n\n{fenced(result.remarks)}\n" if result.remarks else ""
 
 
@@ -472,7 +472,7 @@ def apply(path: Path, registry, check: bool = False, links: list[str] = (), *,
     for key in ("glyphs", "keyboard"):
         if doc.get(key, []) not in ([], None):
             raise Invalid(f"the export holds {key}; glyph and keyboard edits belong to the toolkit repository "
-                          "(haritos90/gen3tl), whose submission workflow imports the JSON file")
+                          "(haritos90/gen3tl), whose submissions take the JSON file")
     if profile == SITE:
         for key in ("pictures", "terms", "engine_rules", "note_changes"):
             if doc.get(key, []) not in ([], None):
@@ -635,24 +635,34 @@ def apply_site(path: Path, doc: dict, registry, check: bool = False) -> Submissi
                       applied.notes)
 
 
+ENDING = ("How a submission is made: CONTRIBUTING.md of this repository.\n"
+          "Edit the issue to correct it, or submit the changes again from the editor.\n")
+
+
 def refusal(reason: str, inert: bool = False) -> str:
-    """The refusal comment; an `inert` reason stays in a fenced block."""
+    """The refusal for the issue; an `inert` reason stays in a fenced block."""
     stated = f"the note changes are invalid:\n\n{fenced(reason)}\n" if inert else f"{reason}.\n"
-    return (f"{MARKER}\nSubmission not applied: {stated}\n"
-            "Edit the issue to correct it; the check reruns on every edit.\n" +
-            'How a submission is made: CONTRIBUTING.md of this repository.\n')
+    return f"{MARKER}\nSubmission not applied: {stated}\n{ENDING}"
 
 
-def pull_request(number: int, result: Submission) -> str:
+def check_refusal(reason: str, log: str) -> str:
+    """The refusal of changes a check fails on, with the tail of its output."""
+    return f"{MARKER}\nThis submission cannot be applied: {reason}.\n\n{fenced(log)}\n\n{ENDING}"
+
+
+def summary(number: int, result: Submission) -> str:
+    """The facts of an applied submission for the maintainer."""
+    checks = ""
     if result.profile == SITE:
-        head = [f"Site interface texts submitted with the editor in #{number}.", "",
-                f"- Site catalog: `{result.files[0].as_posix()}`"]
+        lines = [f"Site interface texts submitted with the editor in #{number}.", "",
+                 f"- Site catalog: `{result.files[0].as_posix()}`"]
         checks = "Every changed text keeps the holes of its key; the site catalog check renders the catalog."
+    elif result.glyphs or result.keys:
+        lines = _pack_lines(number, result)
     else:
-        head = [f"Translations submitted with the editor in #{number}.", "",
-                f"- Project: `{result.profile}/{result.language}`"]
-        checks = "The pull request checks report the fit of every changed line."
-    lines = head
+        lines = [f"Translations submitted with the editor in #{number}.", "",
+                 f"- Project: `{result.profile}/{result.language}`"]
+        checks = "`check pr` reports the fit of every changed line."
     if result.changed or result.unchanged:
         lines += [f"- Changed entries: {len(result.changed)}; new translations are translated, "
                   "approved texts stay approved",
@@ -665,10 +675,10 @@ def pull_request(number: int, result: Submission) -> str:
                      f"`{result.policy.as_posix()}` with their area forms")
     if result.engine_rules:
         lines.append(f"- Engine rules: {', '.join(_code(rule) for rule in result.engine_rules)}")
-        lines.append("- Rule approval: combined catalog and policy behavior requires verification before merge.")
+        lines.append("- Rule approval: combined catalog and policy behavior requires verification before the commit.")
     if result.note_changes:
         lines.append(f"- Note changes: {len(result.note_changes)}, applied with status proposed; "
-                     "review accepts them before merge")
+                     "review accepts them before the commit")
     lines.append(f"- Export SHA-256: `{result.sha256}`")
     if result.notes:
         lines.append(f"- Source notes that differ from the catalog: {result.notes}, kept as in the catalog")
@@ -686,87 +696,35 @@ def pull_request(number: int, result: Submission) -> str:
             lines += ["", "Unknown term index rows: none."]
     if result.rule_reports:
         from ..check.prcheck import rules_report
-        lines += ["", rules_report(result.rule_reports)]
+        lines += ["", rules_report(result.rule_reports, before="the commit")]
     if result.note_changes:
         from .notechanges import provenance
         lines += ["", provenance(result.note_changes, submitter=result.submitter, submitted=result.submitted,
                                  sha256=result.sha256, files=[path.as_posix() for path in result.note_files],
                                  subjects=result.note_subjects)]
-    lines += ["", checks, "", f"Resolves #{number}", ""]
+    if checks:
+        lines += ["", checks]
     notes = notes_section(result)
-    return "\n".join(lines) + (f"\n{notes}" if notes else "")
+    return "\n".join(lines) + "\n" + (f"\n{notes}" if notes else "")
 
 
-def run(event: Path, out: Path, registry, check: bool = False, fetch=None) -> int:
-    """Answer a submission issue: files for the workflow in `out`."""
-    event, out = Path(event).resolve(), Path(out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    issue = json.loads(event.read_text(encoding="utf-8")).get("issue") or {}
-    number = issue.get("number")
-    if type(number) is not int or number < 1:
-        raise ValueError(f"{event}: the event names no issue")
-    login = (issue.get("user") or {}).get("login")
-    if not isinstance(login, str) or not login:
-        raise ValueError(f"{event}: the event names no issue author")
-    (out / "issue").write_text(f"{number}\n", encoding="utf-8")
-    body = issue.get("body") or ""
-    try:
-        body = body if isinstance(body, str) else ""
-        raw = document(body, fetch)
-        (out / "export.json").write_bytes(raw)
-        result = apply(out / "export.json", registry, check, picture_links(body), author=login,
-                       created=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-    except ValueError as exc:
-        from .notechanges import Refused
-        inert = isinstance(exc, Refused)
-        reason = str(exc) if inert else str(exc).rstrip(".")
-        (out / "comment.md").write_text(refusal(reason, inert), encoding="utf-8")
-        (out / "status").write_text("invalid\n", encoding="utf-8")
-        line("issue", f"#{number}")
-        line("status", "invalid")
-        line("error", " ".join(reason.split()) if inert else reason)
-        return 1
-    count, terms, pictures = len(result.changed), len(result.terms), len(result.pictures)
-    rules = len(result.engine_rules)
-    proposals = len(result.note_changes)
-    site = result.profile == SITE   # the site catalog is named by its file
-    named = result.files[0].as_posix() if site else f"{result.profile}/{result.language}"
-    parts = [f"{count} changed {'entry' if count == 1 else 'entries'}" if count or not (terms or pictures or rules or proposals) else "",
-             f"{terms} term {'edit' if terms == 1 else 'edits'}" if terms else "",
-             f"{pictures} {'picture' if pictures == 1 else 'pictures'}" if pictures else "",
-             f"{rules} engine {'rule' if rules == 1 else 'rules'}" if rules else "",
-             f"{proposals} note {'proposal' if proposals == 1 else 'proposals'}" if proposals else ""]
-    parts = [part for part in parts if part]
-    listed = " and ".join(parts) if len(parts) < 3 else ", ".join(parts[:-1]) + " and " + parts[-1]
-    summary = f"{listed} of {'the site catalog ' if site else ''}{named}"
-    scope, label = ("site", "Site catalog") if site else ("translation", "Project")
-    body = [f"- {label}: {named}", f"- Entries: {count}"] + ([f"- Terms: {terms}"] if terms else []) \
-        + ([f"- Pictures: {pictures}"] if pictures else []) + ([f"- Engine rules: {rules}"] if rules else []) \
-        + ([f"- Note proposals: {proposals}"] if proposals else [])
-    files = {"status": "valid", "profile": result.profile, "language": result.language, "summary": summary,
-             "rules": str(rules), "note-proposals": str(proposals),
-             "index": result.index.as_posix() if result.index else "",
-             "title": f"Editor submission #{number}: {named}",
-             "files": "\n".join(path.as_posix() for path in result.files),
-             "commit.txt": f"fix({scope}): apply editor submission (#{number})\n\n" + "\n".join(body)}
-    for name, text in files.items():
-        (out / name).write_text(text + "\n", encoding="utf-8")
-    (out / "pr.md").write_text(pull_request(number, result), encoding="utf-8")
-    (out / "notes.md").write_text(notes_section(result), encoding="utf-8")
-    action = "checked" if check else "applied"
-    line("issue", f"#{number}")
-    line("status", action)
-    line("changed", f"{count} entries")
-    if terms:
-        line("terms", f"{terms} terms")
-        line("renamed", f"{result.renamed} lines")
-    if pictures:
-        line("pictures", f"{pictures} pictures")
-    if rules:
-        line("rules", rules)
-    if proposals:
-        line("note proposals", proposals)
-    line("project", f"{result.profile}/{result.language}")
-    for path in result.files:
-        line("file", path.as_posix())
-    return 0
+def _pack_lines(number: int, result: Submission) -> list[str]:
+    """What a language pack submission changes."""
+    return [f"Language pack edits submitted with the editor in #{number}.", "",
+            f"- Project: `{result.profile}/{result.language}`",
+            *([f"- Glyph redraws: {result.glyphs}, written to the pack art"] if result.glyphs else []),
+            *([f"- Keyboard changes: {result.keys}, written to the pack layout"] if result.keys else [])]
+
+
+def commit_message(number: int, result: Submission) -> str:
+    """The commit message that applies the submission and closes its issue."""
+    if result.glyphs or result.keys:
+        scope, body = "lang", [*_pack_lines(number, result), f"- Export SHA-256: `{result.sha256}`"]
+    else:
+        scope, label, named = (("site", "Site catalog", result.files[0].as_posix()) if result.profile == SITE else
+                               ("translation", "Project", f"{result.profile}/{result.language}"))
+        counts = (("Terms", result.terms), ("Pictures", result.pictures), ("Engine rules", result.engine_rules),
+                  ("Note proposals", result.note_changes))
+        body = [f"- {label}: {named}", f"- Entries: {len(result.changed)}",
+                *(f"- {name}: {len(items)}" for name, items in counts if items)]
+    return "\n".join([f"fix({scope}): apply editor submission (#{number})", "", *body, f"- Closes #{number}"]) + "\n"

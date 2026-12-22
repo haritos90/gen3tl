@@ -844,7 +844,7 @@ def review(changes: list[dict], limit: int | None = None, *, subjects: dict | No
 
 def provenance(changes: list[dict], *, submitter: str, submitted: str, sha256: str, files,
                subjects: dict | None = None) -> str:
-    """The authenticated submission record of the pull request body."""
+    """The authenticated submission record of the summary."""
     head = ["## Note submission", "",
             "| Submission provenance | Value |", "|---|---|",
             f"| Submitted by | {inline(submitter)}, the issue author |",
@@ -868,5 +868,5 @@ def provenance(changes: list[dict], *, submitter: str, submitted: str, sha256: s
     if len(text) > BODY_LIMIT:
         text = "\n".join([*head, "", "Reviewer messages and evidence captures: in the export file of the issue."]) + "\n"
     if len(text) > BODY_LIMIT:
-        text = "\n".join(head[:8] + ["", f"Note changes: {len(changes)}; listed in the pull request checks."]) + "\n"
+        text = "\n".join(head[:8] + ["", f"Note changes: {len(changes)}; listed in the review report."]) + "\n"
     return text

@@ -41,15 +41,15 @@ class KeyOnlySubmissionTest(submission_support.SubmissionBehavior, unittest.Test
         self.assertIn("the term index does not tell whether the English names term:gym in s0000100",
                       self.answer("comment.md"))
 
-    def test_the_pr_body_lists_the_unknown_rows_the_refresh_wrote(self):
+    def test_the_summary_lists_the_unknown_rows_the_refresh_wrote(self):
         self.glossary()
         body = form(self.export([{"id": "s0000100", "base": "Old text", "translation": "Gim tut."},
                                  {"id": "s0000200", "base": "Kept text", "translation": "Gim box."}]))
         self.assertEqual(self.submit(body), 0)
-        pr = self.answer("pr.md")
-        self.assertIn("Unknown term index rows:", pr)
-        self.assertIn("- `s0000100` (`term:gym`)", pr)
-        self.assertIn("- `s0000200` (`term:gym`)", pr)
+        summary = self.answer("summary.md")
+        self.assertIn("Unknown term index rows:", summary)
+        self.assertIn("- `s0000100` (`term:gym`)", summary)
+        self.assertIn("- `s0000200` (`term:gym`)", summary)
 
     def test_term_edits_need_a_current_term_index(self):
         glossary, before, lines = self.glossary()

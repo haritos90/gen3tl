@@ -135,7 +135,7 @@ class CommandGroupTest(unittest.TestCase):
                  (["lang", "rename", "term", "replacement"], "apply", False, True, "--apply"),
                  (["web", "snapshot"], "check", False, False, "--check"),
                  (["web", "import", "export.json"], "dry_run", False, False, "--dry-run"),
-                 (["web", "submission", "--event", "event.json", "--out", "answer"],
+                 (["web", "submission", "--issue", "5"],
                   "check", False, False, "--check"))
         for argv, dest, default, write_value, legacy in cases:
             with self.subTest(command=argv):

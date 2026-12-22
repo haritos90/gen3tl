@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import shutil
 import subprocess
 import tempfile
 from copy import deepcopy
@@ -21,7 +22,7 @@ from gen3tl.core import notes
 from gen3tl.profile.profile import Profile
 from gen3tl.project import Registry
 from gen3tl.project.manifest import Manifest
-from gen3tl.web import editorsave, submission
+from gen3tl.web import editorsave, submission, submissionissue
 
 ROOT = TOOLKIT_ROOT
 
@@ -97,17 +98,25 @@ class NoteSubmissionTest:
             proposed["id"] = base["id"]
         return change(proposed, base, operation)
 
-    def event(self, document, sender="contributor", author="contributor"):
-        event = self.root / "event.json"
-        event.write_text(json.dumps({"sender": {"login": sender}, "issue": {
-            "number": 7, "user": {"login": author}, "body": "### Editor export\n" + json.dumps(document)}}))
-        return event
-
-    def run_event(self, document, **logins):
-        out = self.root / "out"
-        with patch.object(Profile, "by_name", return_value=self.raw), contextlib.redirect_stdout(io.StringIO()):
-            code = submission.run(self.event(document, **logins), out, self.registry)
+    def submit(self, export, *options, author="contributor"):
+        """Run `web submission` on an issue that holds the export text."""
+        issue = {"number": 7, "user": {"login": author}, "body": "### Editor export\n" + export}
+        out = self.root.parent / f"{self.root.name}-out"
+        self.addCleanup(shutil.rmtree, out, ignore_errors=True)
+        with patch.object(Profile, "by_name", return_value=self.raw), \
+                patch.object(submissionissue, "read_issue", return_value=issue), \
+                contextlib.redirect_stdout(io.StringIO()) as self.log:
+            code = main(["--project-root", str(self.root), "web", "submission", "--issue", "7",
+                         "--repository", "account/game", "--out", str(out), *options])
         return code, out
+
+    def run_issue(self, document, **options):
+        return self.submit(json.dumps(document), **options)
+
+    def printed(self, label):
+        """The values the last submission printed under `label`."""
+        lead = f"{label:<12} "
+        return [text.removeprefix(lead) for text in self.log.getvalue().splitlines() if text.startswith(lead)]
 
     def check(self, files, before=None):
         """The pull request check of `files` against their original contents."""

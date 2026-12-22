@@ -29,9 +29,10 @@ class ProfileScopeTest(unittest.TestCase):
                     ("web", "site-shell", "--web", "missing"),
                     ("web", "registry"), ("web", "server", "status", "--page", "site"),
                     ("web", "import", "missing"),
-                    ("web", "submission", "--event", "missing", "--out", "answer"),
+                    ("web", "submission", "--issue", "5", "--repository", "account/game"),
                     ("web", "site-catalog", "--approve", "xx"))
-        with patch.object(profile.Profile, "by_name", side_effect=AssertionError("profile selected")) as select:
+        with patch.object(profile.Profile, "by_name", side_effect=AssertionError("profile selected")) as select, \
+                patch("gen3tl.web.submissionissue.read_issue", side_effect=ValueError("no such issue")):
             for command in commands:
                 with self.subTest(command=command):
                     self.assertIn(main(list(command)), (0, 1))

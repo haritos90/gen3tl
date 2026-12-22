@@ -346,13 +346,13 @@ def rule_changes(before_prof, prof, before, after, *, context=(), recheck=False)
     return result
 
 
-def rules_report(reports):
-    """Render rule evidence and merge requirements without hiding unavailable inputs."""
+def rules_report(reports, before="merge"):
+    """Render rule evidence and the requirements `before` a step without hiding unavailable inputs."""
     if not reports:
         return ""
     lines = ["## Engine language rules", "",
              "- [ ] Approve the combined catalog and policy behavior.",
-             "- [ ] Verify the complete rule change against the ROM before merge.", ""]
+             f"- [ ] Verify the complete rule change against the ROM before {before}.", ""]
     for report in reports:
         lines += [f"### {_cell(report['id'])}", "", _cell(report["description"]), "",
                   "Affected entries: " + (", ".join(_cell(key) for key in report["entries"]) or "none"), ""]

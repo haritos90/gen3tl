@@ -1023,10 +1023,33 @@ def editor_import(args):
 
 @command("web submission")
 def editor_submission(args):
-    """Apply the editor export of a submission issue to its PO files, or write why it is refused."""
-    from pathlib import Path
-    from ..web.submission import run
-    return run(Path(args.event), Path(args.out), args.registry, args.check)
+    """Apply the editor export of a submission issue to the working tree, or write why it is refused."""
+    import contextlib
+    import io
+    from ..core.terminal import CommandError
+    from ..project import REGISTRY
+    from ..web.submissionissue import run
+    from .main import main
+    if args.issue < 1:
+        raise CommandError("--issue: positive issue number required")
+    if args.check and args.commit:
+        raise CommandError("--commit applies the changes; --check only validates them")
+
+    shared = ["--ignore-pin"] if args.ignore_pin else []
+    if (args.registry.root / REGISTRY).is_file():   # a toolkit checkout has none
+        shared += ["--project-root", str(args.registry.root)]
+
+    def nested(*argv):
+        """The status and the output of a toolkit command on the same registry."""
+        with contextlib.redirect_stdout(io.StringIO()) as log, contextlib.redirect_stderr(log):
+            try:
+                status = main([*shared, *map(str, argv)])
+            except SystemExit as exc:
+                status = exc.code
+        return status, log.getvalue()
+
+    return run(args.issue, args.registry, nested, repository=args.repository, out=args.out, check=args.check,
+               commit=args.commit)
 
 
 def register(sub):
@@ -1068,10 +1091,14 @@ def register(sub):
                     help="review role assigned to imported translations")
     write_options(ei, check_help="validate the import only")
     su = add(sub, "submission", editor_submission)
-    su.add_argument("--event", required=True, help="GitHub issues event JSON of the submission issue")
-    su.add_argument("--out", required=True, help="directory for the answer and pull request texts")
+    su.add_argument("--issue", type=int, required=True, metavar="N", help="number of the submission issue")
+    su.add_argument("--repository", default=None, metavar="ACCOUNT/NAME",
+                    help="GitHub repository of the issue (default: the origin remote of the checkout)")
+    su.add_argument("--out", default=None, metavar="DIR",
+                    help="directory for the written texts (default: a new temporary directory)")
     write_options(su, dest="check", check_aliases=("--check",),
-                  check_help="validate only; write the answer under --out")
+                  check_help="validate only; write the texts under --out")
+    su.add_argument("--commit", action="store_true", help="commit the applied changes; engine rules and notes wait for review")
     from ..web.siteshell import WEB
     ss = add(sub, "site-shell", site_shell)
     ss.add_argument("--web", default=str(WEB), help="web source directory with pages and fragments")

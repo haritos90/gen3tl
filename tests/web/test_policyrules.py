@@ -9,6 +9,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
+from gen3tl.__main__ import main
 from gen3tl.catalog.po import KEY_ONLY, SOURCE_FIELD, PoEntry, read, write
 from gen3tl.check.layout import Measure
 from gen3tl.check.policy import PolicyError, effective, patch_rules
@@ -21,7 +22,7 @@ from gen3tl.web.editorimport import read_export
 from gen3tl.web.editorcheck import Checker
 from gen3tl.web.editorrules import rules_data
 from gen3tl.web.policyrules import patches, preview
-from gen3tl.web import submission
+from gen3tl.web import submission, submissionissue
 from project_fixture import literal, rom_evidence, write_policy
 from test_codereplace import FALLBACK
 
@@ -275,9 +276,9 @@ class PolicySubmissionTest(unittest.TestCase):
         self.export([proposal(self.models[0], {"enabled": False, "fields": {}}),
                      proposal(self.models[1], {"enabled": True})])
         result = self.apply(check=True)
-        body = submission.pull_request(7, result)
+        body = submission.summary(7, result)
         for text in ("Engine language rules", "Original", "Current", "Proposed", "unit", "enabled",
-                     "Approve the combined catalog and policy behavior", "before merge"):
+                     "Approve the combined catalog and policy behavior", "before the commit"):
             self.assertIn(text, body)
 
     def git(self, *args):
@@ -296,6 +297,30 @@ class PolicySubmissionTest(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()):
             result = run("HEAD", out, self.registry)
         return result, (out / "report.md").read_text()
+
+    def test_a_rule_submission_waits_for_its_review_report(self):
+        self.export([proposal(self.models[1], {"enabled": True})], [{"id": "key", "base": "Old", "translation": "New"}])
+        issue = {"number": 7, "user": {"login": "contributor"}, "body": "### Editor export\n" + self.path.read_text()}
+        self.path.unlink()
+        self.base()
+        head = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True).stdout
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        out = Path(temporary.name).resolve()
+        with patch.object(Profile, "by_name", return_value=self.raw), \
+                patch.object(submissionissue, "read_issue", return_value=issue), \
+                contextlib.redirect_stdout(io.StringIO()) as log:
+            status = main(["--project-root", str(self.root), "web", "submission", "--issue", "7", "--commit",
+                           "--repository", "account/game", "--out", str(out)])
+        self.assertEqual(status, 0, log.getvalue())
+        self.assertIn(f"report       {out / 'check/report.md'}\n", log.getvalue())
+        self.assertIn(f"commit       verify the report first, then commit with {out / 'commit.txt'}\n", log.getvalue())
+        report = (out / "check/report.md").read_text()
+        self.assertIn("Engine language rules", report)
+        self.assertIn("- Engine rules: 1\n- Closes #7\n", (out / "commit.txt").read_text())
+        self.assertEqual(subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD"], capture_output=True).stdout, head)
+        changed = subprocess.run(["git", "-C", str(self.root), "status", "--porcelain"], capture_output=True, text=True)
+        self.assertEqual(changed.stdout, " M policy.toml\n M translation/po/entries.po\n")
 
     def test_policy_only_pr_reports_behavior_even_without_measurements(self):
         self.base()
