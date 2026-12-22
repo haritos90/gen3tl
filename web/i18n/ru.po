@@ -1556,33 +1556,6 @@ msgid "What happens next"
 msgstr "Что дальше"
 
 #. submit.html
-msgctxt "site:The issue is checked"
-msgid "The issue is checked"
-msgstr "Задача проверяется"
-
-#. submit.html
-msgctxt "site:A pull request opens"
-msgid "A pull request opens"
-msgstr "Открывается пул-реквест"
-
-#. submit.html
-msgctxt "site:Checks render the boxes"
-msgid "Checks render the boxes"
-msgstr "Проверки отрисовывают окна"
-
-#. submit.html
-msgctxt ""
-"site:Every changed line is measured against its window; a comment lists "
-"the widths and links a before and an after preview of each changed box."
-msgid ""
-"Every changed line is measured against its window; a comment lists the "
-"widths and links a before and an after preview of each changed box."
-msgstr ""
-"Для каждой изменённой строки проверяется, помещается ли она в игровое "
-"окно. В комментарии указана ширина строк и приведены ссылки на "
-"предпросмотр каждого изменённого окна до и после правки."
-
-#. submit.html
 msgctxt "site:A release includes it"
 msgid "A release includes it"
 msgstr "Изменения входят в релиз"
@@ -4388,17 +4361,6 @@ msgid "catalog changed since the edit"
 msgstr "каталог изменился после правки"
 
 #. js/submitpage.js
-msgctxt ""
-"site:The catalog text changed after this edit; the submission check "
-"refuses it until the entry is edited again."
-msgid ""
-"The catalog text changed after this edit; the submission check refuses it "
-"until the entry is edited again."
-msgstr ""
-"Текст в каталоге изменился после этой правки; при отправке проверка "
-"отклонит её, пока вы не отредактируете запись снова."
-
-#. js/submitpage.js
 msgctxt "site:old"
 msgid "old"
 msgstr "было"
@@ -6373,19 +6335,6 @@ msgid ""
 "The edit of {id}: one edit covers every text area of this ROM graphic."
 msgstr "Правка {id}: одна на все текстовые области этой графики ROM."
 
-#. submit.html
-msgctxt ""
-"site:A workflow validates the changes against the current files of the "
-"project and answers on the issue with any problem; editing the issue runs "
-"it again."
-msgid ""
-"A workflow validates the changes against the current files of the project "
-"and answers on the issue with any problem; editing the issue runs it "
-"again."
-msgstr ""
-"Сценарий сверяет изменения с текущими файлами проекта и сообщает в задаче "
-"обо всех проблемах; если отредактировать задачу, он запустится снова."
-
 #. js/submit.js
 msgctxt ""
 "site:The issue form on {repository} opened with {n} changes: submit it "
@@ -8074,17 +8023,6 @@ msgstr "Базовая цена продажи"
 
 #. index.html
 msgctxt ""
-"site:Pokedex is translated as translation submissions are merged. The "
-"original language is used for terms without a translation."
-msgid ""
-"Pokedex is translated as translation submissions are merged. The original "
-"language is used for terms without a translation."
-msgstr ""
-"Перевод Покедекса обновляется по мере принятия правок. Непереведённые "
-"термины показываются на языке оригинала."
-
-#. index.html
-msgctxt ""
 "site:Continuing a save from the original game? Its names stay in the "
 "original language on the translated ROM until you convert it. Works both "
 "ways."
@@ -8364,17 +8302,6 @@ msgstr "Использовать текст из каталога"
 msgctxt "site:Changed engine rules"
 msgid "Changed engine rules"
 msgstr "Изменённые языковые правила движка"
-
-#. submit.html
-msgctxt ""
-"site:Engine rules and their catalog changes are approved and verified "
-"together in one pull request before merge."
-msgid ""
-"Engine rules and their catalog changes are approved and verified together "
-"in one pull request before merge."
-msgstr ""
-"Языковые правила движка и связанные с ними правки каталога одобряются и "
-"проверяются вместе, в одном пул-реквесте, до слияния."
 
 #. js/submitpage.js
 msgctxt "site:{n} engine rule"
@@ -9906,34 +9833,6 @@ msgstr "Переведено"
 
 #. submit.html
 msgctxt ""
-"site:The changes are written into the files of the project on a branch "
-"that names the issue."
-msgid ""
-"The changes are written into the files of the project on a branch that "
-"names the issue."
-msgstr "Изменения записываются в файлы проекта в ветке с номером задачи."
-
-#. submit.html
-msgctxt "site:A maintainer merges it"
-msgid "A maintainer merges it"
-msgstr "Сопровождающий сливает пул-реквест"
-
-#. submit.html
-msgctxt ""
-"site:A maintainer reviews the pull request and merges it. After the merge "
-"a new translation has the status Translated; a text that was Approved "
-"stays Approved."
-msgid ""
-"A maintainer reviews the pull request and merges it. After the merge a "
-"new translation has the status Translated; a text that was Approved stays "
-"Approved."
-msgstr ""
-"Сопровождающий проекта проверяет пул-реквест и сливает его. После слияния "
-"новый перевод получает статус «Переведено»; текст со статусом «Одобрено» "
-"сохраняет его."
-
-#. submit.html
-msgctxt ""
 "site:Translated and approved texts enter the next version of the "
 "translation patch, listed on the patcher page."
 msgid ""
@@ -10481,3 +10380,87 @@ msgstr ""
 msgctxt "site:review: {text}"
 msgid "review: {text}"
 msgstr "рецензия: {text}"
+
+#. index.html
+msgctxt ""
+"site:Pokedex is translated as translation submissions are applied. The "
+"original language is used for terms without a translation."
+msgid ""
+"Pokedex is translated as translation submissions are applied. The "
+"original language is used for terms without a translation."
+msgstr ""
+"Перевод Покедекса обновляется по мере принятия правок. Непереведённые "
+"термины показываются на языке оригинала."
+
+#. submit.html
+msgctxt "site:The issue closes"
+msgid "The issue closes"
+msgstr "Задача закрывается"
+
+#. submit.html
+msgctxt ""
+"site:Engine rules and their catalog changes are verified together before "
+"they enter the project."
+msgid ""
+"Engine rules and their catalog changes are verified together before they "
+"enter the project."
+msgstr ""
+"Языковые правила движка и связанные с ними правки каталога проверяются "
+"вместе, прежде чем попасть в проект."
+
+#. submit.html
+msgctxt "site:The issue reaches a maintainer"
+msgid "The issue reaches a maintainer"
+msgstr "Задача попадает к сопровождающему"
+
+#. submit.html
+msgctxt ""
+"site:The issue holds everything you sent: the changes, and the file or "
+"the pictures if you attached them."
+msgid ""
+"The issue holds everything you sent: the changes, and the file or the "
+"pictures if you attached them."
+msgstr ""
+"В задаче есть всё, что вы отправили: изменения, а также файл или "
+"картинки, если вы их приложили."
+
+#. submit.html
+msgctxt "site:A maintainer applies your changes"
+msgid "A maintainer applies your changes"
+msgstr "Сопровождающий вносит ваши изменения"
+
+#. submit.html
+msgctxt ""
+"site:A maintainer checks the changes against the current files and writes "
+"them into the project. After that a new translation has the status "
+"Translated; a text that was Approved stays Approved."
+msgid ""
+"A maintainer checks the changes against the current files and writes them "
+"into the project. After that a new translation has the status Translated; "
+"a text that was Approved stays Approved."
+msgstr ""
+"Сопровождающий сверяет изменения с текущими файлами и вносит их в проект. "
+"После этого новый перевод получает статус «Переведено»; текст со статусом "
+"«Одобрено» сохраняет его."
+
+#. submit.html
+msgctxt ""
+"site:The issue closes once the changes are in the project. If they cannot "
+"be applied, the maintainer answers on the issue with the reason."
+msgid ""
+"The issue closes once the changes are in the project. If they cannot be "
+"applied, the maintainer answers on the issue with the reason."
+msgstr ""
+"Задача закроется, когда изменения попадут в проект. Если внести их не "
+"удастся, сопровождающий напишет в задаче, в чём причина."
+
+#. js/submitpage.js
+msgctxt ""
+"site:The catalog text changed after this edit; it cannot be applied until "
+"the entry is edited again."
+msgid ""
+"The catalog text changed after this edit; it cannot be applied until the "
+"entry is edited again."
+msgstr ""
+"Текст в каталоге изменился после этой правки; внести её в проект не "
+"удастся, пока вы не отредактируете запись снова."

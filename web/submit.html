@@ -54,7 +54,7 @@
 
       <section class="submit-group" id="rules" aria-label="Changed engine rules" data-ui-label="Changed engine rules" hidden>
         <h2 class="submit-head" data-ui="Changed engine rules">Changed engine rules</h2>
-        <p class="note" data-ui="Engine rules and their catalog changes are approved and verified together in one pull request before merge.">Engine rules and their catalog changes are approved and verified together in one pull request before merge.</p>
+        <p class="note" data-ui="Engine rules and their catalog changes are verified together before they enter the project.">Engine rules and their catalog changes are verified together before they enter the project.</p>
         <div class="submit-list" id="rule-list"></div>
       </section>
 
@@ -111,14 +111,13 @@
       <div class="card">
         <h2 class="aside-title" data-ui="What happens next">What happens next</h2>
         <ol class="next">
-          <li><div><b data-ui="The issue is checked">The issue is checked</b><span data-ui="A workflow validates the changes against the current files of the project and answers on the issue with any problem; editing the issue runs it again.">A workflow validates the changes against the current files of the
-            project and answers on the issue with any problem; editing the issue runs it again.</span></div></li>
-          <li><div><b data-ui="A pull request opens">A pull request opens</b><span data-ui="The changes are written into the files of the project on a branch that names the issue.">The changes are written into the files of the project on a branch that
-            names the issue.</span></div></li>
-          <li><div><b data-ui="Checks render the boxes">Checks render the boxes</b><span data-ui="Every changed line is measured against its window; a comment lists the widths and links a before and an after preview of each changed box.">Every changed line is measured against its window; a comment lists
-            the widths and links a before and an after preview of each changed box.</span></div></li>
-          <li><div><b data-ui="A maintainer merges it">A maintainer merges it</b><span data-ui="A maintainer reviews the pull request and merges it. After the merge a new translation has the status Translated; a text that was Approved stays Approved.">A maintainer reviews the pull request and merges it. After the merge a new
-            translation has the status Translated; a text that was Approved stays Approved.</span></div></li>
+          <li><div><b data-ui="The issue reaches a maintainer">The issue reaches a maintainer</b><span data-ui="The issue holds everything you sent: the changes, and the file or the pictures if you attached them.">The issue holds everything you sent: the changes, and the file or the
+            pictures if you attached them.</span></div></li>
+          <li><div><b data-ui="A maintainer applies your changes">A maintainer applies your changes</b><span data-ui="A maintainer checks the changes against the current files and writes them into the project. After that a new translation has the status Translated; a text that was Approved stays Approved.">A maintainer checks the changes against the current files and writes
+            them into the project. After that a new translation has the status Translated; a text that was
+            Approved stays Approved.</span></div></li>
+          <li><div><b data-ui="The issue closes">The issue closes</b><span data-ui="The issue closes once the changes are in the project. If they cannot be applied, the maintainer answers on the issue with the reason.">The issue closes once the changes are in the project. If they cannot
+            be applied, the maintainer answers on the issue with the reason.</span></div></li>
           <li><div><b data-ui="A release includes it">A release includes it</b><span data-ui="Translated and approved texts enter the next version of the translation patch, listed on the patcher page.">Translated and approved texts enter the next version of the translation
             patch, listed on the patcher page.</span></div></li>
           <li><div><b data-ui="A playtest approves it">A playtest approves it</b><span data-ui="After a version is played and reported in an issue of the game project, its translated texts become Approved.">After a version is played and reported in an issue of the game project, its

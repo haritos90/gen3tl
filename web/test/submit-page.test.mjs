@@ -261,8 +261,8 @@ test("the page holds every element its script uses, the steps and the account no
   assert.doesNotMatch(html, /style="|<style/);
   assert.match(html, /A GitHub account is needed only for the issue step\./);
   const steps = [...html.match(/<ol class="next">[^]*?<\/ol>/)[0].matchAll(/<b[^>]*>([^<]+)<\/b>/g)].map((m) => m[1]);
-  assert.deepEqual(steps, ["The issue is checked", "A pull request opens", "Checks render the boxes",
-    "A maintainer merges it", "A release includes it", "A playtest approves it"]);
+  assert.deepEqual(steps, ["The issue reaches a maintainer", "A maintainer applies your changes", "The issue closes",
+    "A release includes it", "A playtest approves it"]);
   assert.match(read("../editor.html"), /<button id="submit"[^>]*>Submit<\/button>/);
   assert.match(read("../js/editor/actions.js"), /location\.href = toolURL\("submit", state\.profile\.id, state\.lang\.code\)/);
 });

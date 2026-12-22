@@ -427,7 +427,7 @@ function textItem(c) {
     windowLabel(w) ? chip("plain", windowLabel(w)) : null, maps,
     c.fresh ? chip("accent", t("new translation")) : null, ...slots,
     c.stale ? chip("warn", t("catalog changed since the edit"),
-      t("The catalog text changed after this edit; the submission check refuses it until the entry is edited again.")) : null,
+      t("The catalog text changed after this edit; it cannot be applied until the entry is edited again.")) : null,
     c.errors ? chip("err", plural(c.errors, N_("{n} error"), N_("{n} errors")), c.problems.join("\n"))
       : c.warnings ? chip("warn", plural(c.warnings, N_("{n} warning"), N_("{n} warnings")), c.problems.join("\n")) : null);
   return el("article", { class: "submit-item" }, top,
