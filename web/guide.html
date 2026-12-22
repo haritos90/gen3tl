@@ -67,9 +67,9 @@
           <li>Press <b>Open a GitHub issue with these changes</b>; a GitHub account is needed. A long submission
             downloads as a JSON file: drag it into <b>Export file</b> on the form. Drag each downloaded picture into
             <b>Pictures</b>.</li>
-          <li>Submit the issue. A check answers on it: a pull request with your changes, or the reason they were not
-            applied. Correct the issue and the check runs again.</li>
-          <li>A maintainer reviews the pull request. Approved changes enter a later version of the patch.</li>
+          <li>Submit the issue, and the maintainers of the project receive your changes.</li>
+          <li>A maintainer applies your changes, and the issue closes. If they cannot be applied, the maintainer
+            answers on the issue with the reason. Accepted changes enter a later version of the patch.</li>
         </ol>
         <p>The sections below specify each step.</p>
       </section>
@@ -107,7 +107,7 @@
         <div class="scroll-x">
           <table class="table">
             <tr><th>Filter</th><th>Values</th></tr>
-            <tr><td>Status</td><td>Untranslated; Translated: merged into the project and used in patches; Approved:
+            <tr><td>Status</td><td>Untranslated; Translated: taken into the project and used in patches; Approved:
               confirmed by a reported playtest or by the review of the project; Nothing to translate: no English, such as an unused table slot; Edited here: a draft in this
               browser.</td></tr>
             <tr><td>Check result</td><td>Overflowing, With errors, With warnings.</td></tr>
@@ -272,11 +272,11 @@
           </table>
         </div>
         <h3 id="workflow">Checks and review</h3>
-        <p>Opening or editing an issue runs automatic validation. Errors are reported on the issue, and invalid changes
-          are not applied. A valid submission becomes a pull request with automatic checks.</p>
-        <p>A maintainer reviews the pull request and merges it after the required checks pass. After the merge a new
-          translation has the status Translated and enters the next patch; a text that was Approved stays Approved (see
-          <a href="#review">Review and release</a>).</p>
+        <p>A maintainer checks the submitted changes against the current files and writes them into the project; the
+          issue then closes. If they cannot be applied, the files of the project stay as they were and the maintainer
+          states the reason on the issue.</p>
+        <p>Once applied, a new translation has the status Translated and enters the next patch; a text that was
+          Approved stays Approved (see <a href="#review">Review and release</a>).</p>
         <h3 id="import">The JSON file</h3>
         <p><b>Download JSON</b> and <b>Export</b> save every draft. Import a game export into review with:</p>
         <pre>gen3tl web import &lt;export&gt;.json --source contributor</pre>
@@ -447,12 +447,13 @@
           <table class="table">
             <tr><th>Status</th><th>Meaning</th><th>In a patch</th></tr>
             <tr><td>Untranslated</td><td>No translation yet.</td><td>The game shows the original text.</td></tr>
-            <tr><td>Translated</td><td>A maintainer merged the translation.</td><td>Yes.</td></tr>
+            <tr><td>Translated</td><td>A maintainer took the translation into the project.</td><td>Yes.</td></tr>
             <tr><td>Approved</td><td>The text was part of a version whose playtest was reported, or it passed the
               review of the project.</td><td>Yes.</td></tr>
           </table>
         </div>
-        <p>Merging the pull request is the review of a contribution. A playtest of a released version is reported
+        <p>Taking a contribution into the project is its review: a maintainer applies the submitted changes or merges
+          a pull request. A playtest of a released version is reported
           with the <b>Playtest report</b> form of the game project; the translated texts that have not changed since
           that version then become approved. A later edit of an approved text stays approved.</p>
         <p>For the languages the project maintains itself,

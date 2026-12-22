@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-__version__ = "2.25.2"
+__version__ = "2.25.3"
 
 _PACKAGE = Path(__file__).resolve().parent
 # wheel: under share/; checkout: at the root

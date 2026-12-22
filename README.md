@@ -14,7 +14,7 @@ The website lists every game with its languages.
 
 ## Contribute to a translation
 
-Translations are edited in the [translation editor](https://haritos90.github.io/gen3tl/editor). The editor works through a web browser, all work stays local until submitted. `Submit` in the editor opens a GitHub issue in the translation project of the game, a check turns the issue into a GitHub pull request, and a maintainer reviews it. The `CONTRIBUTING.md` of the translation project describes the steps.
+Translations are edited in the [translation editor](https://haritos90.github.io/gen3tl/editor). The editor works through a web browser, all work stays local until submitted. `Submit` in the editor opens a GitHub issue in the translation project of the game; a maintainer applies the changes, and the issue closes with them. The `CONTRIBUTING.md` of the translation project describes the steps.
 
 ## Add a language
 
