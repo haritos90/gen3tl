@@ -681,7 +681,7 @@ class SubmissionBehavior(SubmissionProject):
         body = form(self.export(entries, pictures=[{**record, "png": base64.b64encode(png).decode()}], terms=[self.GYM]))
         kept = [self.root / "policy.toml", *(path for path in (self.root / "translation").rglob("*") if path.is_file())]
         before = {path: path.read_bytes() for path in kept}
-        report = lambda args: print("\n".join(["first", *["line"] * 39, "```last"])) or 1   # noqa: E731
+        report = lambda args: print("\n".join(["first", *["line"] * 38, f"file {self.po / 'map.po'}", "```last"])) or 1   # noqa: E731
         with patch.dict(cli.COMMANDS, {"check po": report}):
             self.assertEqual(self.submit(body), 1)
         self.assertEqual({path: path.read_bytes() for path in before}, before)
@@ -692,7 +692,8 @@ class SubmissionBehavior(SubmissionProject):
         self.assertNotIn("first", self.printed("output"))
         comment = self.answer("comment.md")
         self.assertIn("This submission cannot be applied: check po fails on the changed catalog.\n\n````text\n", comment)
-        self.assertIn("\n```last\n", comment)
+        self.assertIn("\nfile translation/po/map.po\n```last\n", comment)
+        self.assertNotIn(str(self.root), comment)
         self.assertFalse((self.out / "commit.txt").exists())
         self.assertEqual(self.submit(body), 0)
         self.assertFalse((self.out / "comment.md").exists())

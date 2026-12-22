@@ -201,17 +201,19 @@ def _apply(export: Path, body: str, author: str, registry, command, out: Path, c
     return result
 
 
-def _refuse(exc: ValueError, out: Path) -> int:
+def _refuse(exc: ValueError, root: Path, out: Path) -> int:
     """Write and print why the submission is refused."""
     from .notechanges import Refused
     inert, failed = isinstance(exc, Refused), isinstance(exc, Failed)
     reason = str(exc) if inert else str(exc).rstrip(".")
     comment = out / "comment.md"
-    comment.write_text(submission.check_refusal(reason, exc.log) if failed else submission.refusal(reason, inert),
-                       encoding="utf-8")
+    text = submission.check_refusal(reason, exc.log) if failed else submission.refusal(reason, inert)
+    for folder in (root, out):   # the issue shows no local folder
+        text = text.replace(f"{folder}{os.sep}", "")
+    comment.write_text(text, encoding="utf-8")
     line("status", "invalid")
-    for text in exc.log.split("\n") if failed else ():
-        line("output", text)
+    for entry in exc.log.split("\n") if failed else ():
+        line("output", entry)
     line("comment", comment)
     line("error", " ".join(reason.split()) if inert else reason)
     return 1
@@ -268,7 +270,7 @@ def run(number: int, registry, command, *, repository: str | None = None, out: P
         export.write_bytes(submission.document(body, fetch))
         result = _apply(export, body, author, registry, command, out, check)
     except ValueError as exc:
-        return _refuse(exc, out)
+        return _refuse(exc, root, out)
     message = out / "commit.txt"
     message.write_text(submission.commit_message(number, result), encoding="utf-8")
     (out / "summary.md").write_text(submission.summary(number, result), encoding="utf-8")
