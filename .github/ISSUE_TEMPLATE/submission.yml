@@ -8,7 +8,7 @@ body:
       value: |
         The Submit button of the translation editor fills this form; nothing is typed by hand.
 
-        After the issue is submitted, a check reads the changes and answers here: it opens a pull request with them, or states why they were not applied. Editing the issue text runs the check again.
+        A maintainer applies the changes, and the issue closes with them. A submission that cannot be applied gets an answer here with the reason.
 
         A submission is contributed under the MIT License.
   - type: textarea
